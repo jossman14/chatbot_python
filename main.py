@@ -1,117 +1,47 @@
-import json
-import random
-import tensorflow
-import tflearn
-import numpy as np
-import nltk
-import pickle
-from nltk.stem.lancaster import LancasterStemmer
-stemmer = LancasterStemmer()
+"""Chatbot di terminal. Jalankan: python main.py [--latih-ulang] [--debug]"""
+import argparse
+import os
+from pathlib import Path
+
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")  # jaringan sekecil ini lebih cepat di CPU
+
+from chatbot import Chatbot
+
+SINI = Path(__file__).parent
 
 
-with open('intents.json') as file:
-    data = json.load(file)
+def chat(bot, debug=False):
+    print("Mulai ngobrol dengan robot (ketik keluar untuk berhenti!)")
+    while True:
+        try:
+            teks = input("Kamu: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if teks.lower() == "keluar":
+            break
+        if not teks:
+            continue
+        if debug:
+            tag, yakin = bot.tebak(teks)
+            print(f"  [{tag or 'tidak yakin'}, {yakin:.0%}]")
+        print("Bot:", bot.balas(teks))
 
-try:
-  with open("data.pickle", 'rb') as f:
-    words, labels, training, output = pickle.load(f)
-    # continue
 
-except:
-  words = []
-  labels = []
-  docs_x = []
-  docs_y = []
+def main():
+    p = argparse.ArgumentParser(description="Chatbot sederhana berbasis intent")
+    p.add_argument("--intents", default=SINI / "intents.json", type=Path)
+    p.add_argument("--model", default=SINI / "model", type=Path, help="folder penyimpanan model")
+    p.add_argument("--latih-ulang", action="store_true", help="abaikan model tersimpan")
+    p.add_argument("--debug", action="store_true", help="tampilkan tag dan keyakinan")
+    a = p.parse_args()
+    try:
+        bot = Chatbot.siapkan(a.intents, a.model, a.latih_ulang)
+    except (OSError, ValueError) as e:
+        p.exit(1, f"Gagal menyiapkan chatbot: {e}\n")
+    chat(bot, a.debug)
 
-  for intent in data['intents']:
-      for pattern in intent['patterns']:
-          kata = nltk.word_tokenize(pattern)
-          words.extend(kata)
-          docs_x.append(pattern)
-          docs_y.append(intent["tag"])
 
-      if intent['tag'] not in labels:
-          labels.append(intent['tag'])
-
-  words = [stemmer.stem(w.lower()) for w in words if w != "?"]
-  words = sorted(list(set(words)))
-
-  labels = sorted(labels)
-
-  training = []
-  output = []
-
-  out_empty = [0 for _ in range(len(labels))]
-
-  for x, doc in enumerate(docs_x):
-    bag = []
-
-    wrds = [stemmer.stem(w) for w in doc]
-
-    for w in words:
-      if w in wrds:
-        bag.append(1)
-      else:
-        bag.append(0)
-
-    output_row = out_empty[:]
-    output_row[labels.index(docs_y[x])] = 1
-
-    training.append(bag)
-    output.append(output_row)
-
-  training = np.array(training)
-  output = np.array(output)
-
-  with open("data.pickle","wb") as f:
-    pickle.dump((words, labels, training, output), f)
-
-  print(words)
-
-tensorflow.reset_default_graph()
-
-net = tflearn.input_data(shape=[None, len(training[0])])
-net = tflearn.fully_connected(net, 8)
-net = tflearn.fully_connected(net, 8)
-net = tflearn.fully_connected(net, len(output[0]), activation="softmax")
-net = tflearn.regression(net)
-
-model = tflearn.DNN(net)
-
-try:
-  model.load("model.tflearn")
-except:
-  model.fit(training, output, n_epoch=1000, batch_size=8, show_metric=True)
-  model.save("model.tflearn")
-
-def bag_of_words(s, words):
-  bag = [ 0 for _ in range(len(words))]
-
-  s_words = nltk.word_tokenize(s)
-  s_words = [stemmer.stem(word.lower()) for word in s_words]
-
-  for se in s_words:
-    for i, w in enumerate(words):
-      if w == se:
-        bag[i] = 1
-
-  return np.array(bag)
-
-def chat():
-  print("Mulai ngobrol dengan robot (ketik keluar untuk berhenti!)")
-  while True:
-    inp = input("Kmoo: ")
-    if inp.lower() == "keluar":
-      break
-
-    results = model.predict([bag_of_words(inp, words)])
-    results_index = np.argmax(results)
-    tag = labels[results_index]
-
-    for tg in data["intents"]:
-      if tg['tag'] == tag:
-        responses = tg['responses']
-
-    print(random.choice(responses))
-
-chat()
+if __name__ == "__main__":
+    main()
