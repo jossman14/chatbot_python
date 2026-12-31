@@ -1,0 +1,3 @@
+tensorflow>=2.18,<3
+nltk>=3.9.1,<4
+numpy>=1.26,<2.6  # TensorFlow 2.22 gagal diimpor dengan NumPy 2.6
